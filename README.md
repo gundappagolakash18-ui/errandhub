@@ -122,6 +122,20 @@ npm run build
 npm run lint --workspace=frontend
 ```
 
+## Deploy to Render
+
+The root `render.yaml` Blueprint defines a Render PostgreSQL database, an Express API web service, and a React static site. In Render, choose **New > Blueprint** and connect this repository. Enter the Supabase project URL and anon key when prompted for the backend and frontend services.
+
+The Blueprint uses the service URLs `https://errandhub-api.onrender.com` and `https://errandhub-frontend.onrender.com`. If Render assigns different URLs, update `VITE_API_URL` on the static site and `FRONTEND_URL` on the API service to match, then redeploy both services.
+
+After Render creates the database, initialize its schema once from a machine that can connect to the database. Set `DATABASE_URL` to the database's external connection string from the Render dashboard, then run:
+
+```bash
+npm run db:setup --workspace=backend
+```
+
+This command creates the PostGIS extension, tables, and migrations. Do not run it again against a database that already contains the app schema.
+
 ## API Endpoints
 
 ### Auth (`/api/v1/auth`)

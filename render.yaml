@@ -1,0 +1,48 @@
+services:
+  - type: web
+    name: errandhub-api
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm ci && npm run build:backend
+    startCommand: npm run start --workspace=backend
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: API_VERSION
+        value: v1
+      - key: DATABASE_URL
+        fromDatabase:
+          name: errandhub-db
+          property: connectionString
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_ANON_KEY
+        sync: false
+      - key: FRONTEND_URL
+        value: https://errandhub-frontend.onrender.com
+
+  - type: web
+    name: errandhub-frontend
+    runtime: static
+    buildCommand: npm ci && npm run build:frontend
+    staticPublishPath: frontend/dist
+    envVars:
+      - key: VITE_API_URL
+        value: https://errandhub-api.onrender.com/api/v1
+      - key: VITE_SUPABASE_URL
+        sync: false
+      - key: VITE_SUPABASE_ANON_KEY
+        sync: false
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+
+databases:
+  - name: errandhub-db
+    plan: free
+    region: singapore
+    databaseName: errandhub
+    user: errandhub
