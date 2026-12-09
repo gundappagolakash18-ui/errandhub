@@ -1,243 +1,213 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { useAuthStore } from '../../store/authStore';
-import { authAPI, getErrorMessage } from '../../lib/api';
-import { Briefcase, Mail, Lock, User, Phone, MapPin, AlertCircle } from 'lucide-react';
+import { AlertCircle, Briefcase, Lock, Mail, MailCheck, MapPin, Phone, ShieldCheck, User } from 'lucide-react';
+import AuthLayout from '../../components/AuthLayout';
+import GoogleButton from '../../components/GoogleButton';
+import { getErrorMessage } from '../../lib/api';
+import { PENDING_PROFILE_KEY, syncUserFromSession } from '../../lib/auth';
+import { authRedirectUrl, isSupabaseConfigured, supabase } from '../../lib/supabase';
+
+const initialForm = {
+  full_name: '',
+  email: '',
+  phone_number: '',
+  password: '',
+  confirmPassword: '',
+  operating_area: '',
+  document_type: 'aadhaar',
+  document_number: '',
+};
 
 const RegisterWorker = () => {
-  const [formData, setFormData] = useState({
-    full_name: '',
-    email: '',
-    phone_number: '',
-    password: '',
-    confirmPassword: '',
-    operating_area: '',
-    document_type: 'aadhaar',
-    document_number: '',
-  });
+  const [formData, setFormData] = useState(initialForm);
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState('');
-  const { setAuth } = useAuthStore();
+  const [submittedEmail, setSubmittedEmail] = useState('');
   const navigate = useNavigate();
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError('');
+  const updateField = (field: keyof typeof initialForm, value: string) => {
+    setFormData((current) => ({ ...current, [field]: value }));
+  };
 
+  const profileMetadata = () => ({
+    full_name: formData.full_name,
+    phone_number: formData.phone_number,
+    role: 'worker',
+    operating_area: formData.operating_area,
+    document_type: formData.document_number ? formData.document_type : undefined,
+    document_number: formData.document_number || undefined,
+  });
+
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setError('');
     if (formData.password !== formData.confirmPassword) {
-      setError('Passwords do not match');
+      setError('Passwords do not match.');
       return;
     }
-
+    if (!isSupabaseConfigured) {
+      setError('Supabase is not configured. Add the frontend environment variables and try again.');
+      return;
+    }
     setLoading(true);
-
     try {
-      const response = await authAPI.registerWorker({
-        full_name: formData.full_name,
+      const { data, error: authError } = await supabase.auth.signUp({
         email: formData.email,
-        phone_number: formData.phone_number,
         password: formData.password,
-        operating_area: formData.operating_area,
-        document_type: formData.document_number ? formData.document_type : undefined,
-        document_number: formData.document_number || undefined,
+        options: { emailRedirectTo: authRedirectUrl, data: profileMetadata() },
       });
-
-      const { user, token } = response.data.data;
-      setAuth(user, token);
-      navigate('/worker');
-    } catch (err: any) {
-      setError(getErrorMessage(err, 'Registration failed. Please try again.'));
+      if (authError) throw authError;
+      if (data.session) {
+        const user = await syncUserFromSession(data.session.access_token);
+        navigate(`/${user.role}`, { replace: true });
+      } else {
+        setSubmittedEmail(formData.email);
+      }
+    } catch (err) {
+      setError(getErrorMessage(err, 'Unable to create your runner account. Please try again.'));
     } finally {
       setLoading(false);
     }
   };
 
-  return (
-    <div className="min-h-screen bg-gradient-to-br from-primary-50 to-primary-100 flex items-center justify-center px-4 py-12">
-      <div className="max-w-md w-full">
-        <div className="text-center mb-8">
-          <h1 className="text-4xl font-bold text-primary-600 mb-2">ErrandHub</h1>
-          <p className="text-gray-600">Register as Worker</p>
+  const handleGoogleSignup = async () => {
+    setError('');
+    if (!isSupabaseConfigured) {
+      setError('Supabase is not configured. Add the frontend environment variables and try again.');
+      return;
+    }
+    if (!formData.operating_area) {
+      setError('Enter your operating area before continuing with Google.');
+      return;
+    }
+    setGoogleLoading(true);
+    localStorage.setItem(PENDING_PROFILE_KEY, JSON.stringify(profileMetadata()));
+    const { error: authError } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: { redirectTo: authRedirectUrl, queryParams: { prompt: 'select_account' } },
+    });
+    if (authError) {
+      setError(authError.message);
+      setGoogleLoading(false);
+    }
+  };
+
+  if (submittedEmail) {
+    return (
+      <AuthLayout
+        eyebrow="One last step"
+        title="Check your inbox."
+        subtitle="Verify your email to begin your runner verification journey."
+      >
+        <div className="rounded-3xl border border-primary-100 bg-primary-50/80 p-6 text-center">
+          <span className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-white text-primary-600 shadow-sm">
+            <MailCheck className="h-8 w-8" />
+          </span>
+          <p className="mt-5 text-sm leading-6 text-slate-600">Verification email sent to</p>
+          <p className="mt-1 break-all font-bold text-primary-950">{submittedEmail}</p>
+          <p className="mt-4 text-sm leading-6 text-slate-600">After verifying your email, sign in and submit your identity details for admin review.</p>
         </div>
+        <Link to="/login" className="btn btn-primary mt-6 w-full py-3.5">Continue to sign in</Link>
+      </AuthLayout>
+    );
+  }
 
-        <div className="bg-white rounded-2xl shadow-xl p-8">
-          <div className="flex items-center justify-center mb-6">
-            <div className="p-3 bg-primary-100 rounded-full">
-              <Briefcase className="w-8 h-8 text-primary-600" />
-            </div>
-          </div>
+  return (
+    <AuthLayout
+      eyebrow="Become an ErrandHub runner"
+      title="Earn on your terms."
+      subtitle="Choose your area, accept nearby errands, and build a reputation in your community."
+    >
+      {error && (
+        <div className="form-error" role="alert">
+          <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" />
+          <p>{error}</p>
+        </div>
+      )}
 
-          <h2 className="text-2xl font-bold text-center text-gray-900 mb-6">
-            Become a Worker
-          </h2>
-
-          {error && (
-            <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg flex items-start space-x-2">
-              <AlertCircle className="w-5 h-5 text-red-600 flex-shrink-0 mt-0.5" />
-              <p className="text-sm text-red-600">{error}</p>
-            </div>
-          )}
-
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                Full Name
-              </label>
-              <div className="relative">
-                <User className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-gray-400" />
-                <input
-                  type="text"
-                  value={formData.full_name}
-                  onChange={(e) => setFormData({ ...formData, full_name: e.target.value })}
-                  className="input pl-10"
-                  placeholder="John Doe"
-                  required
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                Email
-              </label>
-              <div className="relative">
-                <Mail className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-gray-400" />
-                <input
-                  type="email"
-                  value={formData.email}
-                  onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                  className="input pl-10"
-                  placeholder="john@example.com"
-                  required
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                Phone Number
-              </label>
-              <div className="relative">
-                <Phone className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-gray-400" />
-                <input
-                  type="tel"
-                  value={formData.phone_number}
-                  onChange={(e) => setFormData({ ...formData, phone_number: e.target.value })}
-                  className="input pl-10"
-                  placeholder="+1234567890"
-                  required
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                Operating Area
-              </label>
-              <div className="relative">
-                <MapPin className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-gray-400" />
-                <input
-                  type="text"
-                  value={formData.operating_area}
-                  onChange={(e) => setFormData({ ...formData, operating_area: e.target.value })}
-                  className="input pl-10"
-                  placeholder="City, State"
-                  required
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  ID Document Type
-                </label>
-                <select
-                  value={formData.document_type}
-                  onChange={(e) => setFormData({ ...formData, document_type: e.target.value })}
-                  className="input"
-                >
-                  <option value="aadhaar">Aadhaar / National ID</option>
-                  <option value="driving_license">Driving License</option>
-                  <option value="passport">Passport</option>
-                  <option value="pan_card">PAN Card</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  ID Number (Optional)
-                </label>
-                <input
-                  type="text"
-                  value={formData.document_number}
-                  onChange={(e) => setFormData({ ...formData, document_number: e.target.value })}
-                  className="input"
-                  placeholder="Can submit later"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                Password
-              </label>
-              <div className="relative">
-                <Lock className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-gray-400" />
-                <input
-                  type="password"
-                  value={formData.password}
-                  onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                  className="input pl-10"
-                  placeholder="••••••••"
-                  required
-                  minLength={6}
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                Confirm Password
-              </label>
-              <div className="relative">
-                <Lock className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-gray-400" />
-                <input
-                  type="password"
-                  value={formData.confirmPassword}
-                  onChange={(e) => setFormData({ ...formData, confirmPassword: e.target.value })}
-                  className="input pl-10"
-                  placeholder="••••••••"
-                  required
-                />
-              </div>
-            </div>
-
-            <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-3">
-              <p className="text-sm text-yellow-800">
-                ℹ️ Your account will be pending verification after registration.
-              </p>
-            </div>
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full btn btn-primary py-3 text-lg"
-            >
-              {loading ? 'Creating Account...' : 'Create Account'}
-            </button>
-          </form>
-
-          <div className="mt-6 text-center">
-            <p className="text-sm text-gray-600">
-              Already have an account?{' '}
-              <Link to="/login" className="text-primary-600 hover:text-primary-700 font-medium">
-                Sign In
-              </Link>
-            </p>
-          </div>
+      <div>
+        <label htmlFor="operating-area" className="field-label">Operating area</label>
+        <div className="relative">
+          <MapPin className="field-icon" />
+          <input id="operating-area" value={formData.operating_area} onChange={(event) => updateField('operating_area', event.target.value)} className="input pl-11" placeholder="City, State" autoComplete="address-level2" required />
         </div>
       </div>
-    </div>
+      <div className="mt-4">
+        <GoogleButton onClick={handleGoogleSignup} loading={googleLoading} label="Sign up with Google" />
+      </div>
+      <div className="auth-divider">or use email</div>
+
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <label htmlFor="worker-name" className="field-label">Full name</label>
+            <div className="relative">
+              <User className="field-icon" />
+              <input id="worker-name" value={formData.full_name} onChange={(event) => updateField('full_name', event.target.value)} className="input pl-11" placeholder="Your full name" autoComplete="name" required />
+            </div>
+          </div>
+          <div>
+            <label htmlFor="worker-phone" className="field-label">Phone number</label>
+            <div className="relative">
+              <Phone className="field-icon" />
+              <input id="worker-phone" type="tel" value={formData.phone_number} onChange={(event) => updateField('phone_number', event.target.value)} className="input pl-11" placeholder="+91 98765 43210" autoComplete="tel" required />
+            </div>
+          </div>
+        </div>
+        <div>
+          <label htmlFor="worker-email" className="field-label">Email address</label>
+          <div className="relative">
+            <Mail className="field-icon" />
+            <input id="worker-email" type="email" value={formData.email} onChange={(event) => updateField('email', event.target.value)} className="input pl-11" placeholder="you@example.com" autoComplete="email" required />
+          </div>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <label htmlFor="document-type" className="field-label">ID document type</label>
+            <select id="document-type" value={formData.document_type} onChange={(event) => updateField('document_type', event.target.value)} className="input">
+              <option value="aadhaar">Aadhaar / National ID</option>
+              <option value="driving_license">Driving License</option>
+              <option value="passport">Passport</option>
+              <option value="pan_card">PAN Card</option>
+            </select>
+          </div>
+          <div>
+            <label htmlFor="document-number" className="field-label">ID number <span className="font-normal text-slate-400">(optional)</span></label>
+            <input id="document-number" value={formData.document_number} onChange={(event) => updateField('document_number', event.target.value)} className="input" placeholder="Submit now or later" />
+          </div>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <label htmlFor="worker-password" className="field-label">Password</label>
+            <div className="relative">
+              <Lock className="field-icon" />
+              <input id="worker-password" type="password" value={formData.password} onChange={(event) => updateField('password', event.target.value)} className="input pl-11" placeholder="8+ characters" autoComplete="new-password" minLength={8} required />
+            </div>
+          </div>
+          <div>
+            <label htmlFor="worker-confirm-password" className="field-label">Confirm password</label>
+            <div className="relative">
+              <Lock className="field-icon" />
+              <input id="worker-confirm-password" type="password" value={formData.confirmPassword} onChange={(event) => updateField('confirmPassword', event.target.value)} className="input pl-11" placeholder="Repeat password" autoComplete="new-password" minLength={8} required />
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50/85 p-4 text-sm leading-5 text-amber-900">
+          <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0" />
+          <p>You can explore your runner dashboard immediately. Going online requires admin verification.</p>
+        </div>
+        <button type="submit" disabled={loading || googleLoading} className="btn btn-primary w-full py-3.5">
+          <Briefcase className="h-5 w-5" />
+          {loading ? 'Creating your account…' : 'Create runner account'}
+        </button>
+      </form>
+
+      <p className="mt-6 text-center text-sm text-slate-600">
+        Already have an account? <Link to="/login" className="font-bold text-primary-700 hover:text-primary-900">Sign in</Link>
+      </p>
+    </AuthLayout>
   );
 };
 

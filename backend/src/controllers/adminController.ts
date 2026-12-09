@@ -95,7 +95,7 @@ export const getAllWorkers = async (req: AuthRequest, res: Response) => {
     const result = await pool.query(
       `SELECT wp.*, u.full_name, u.email, u.phone_number, u.account_status,
               lv.document_type, lv.document_number, lv.verification_reference,
-              lv.full_legal_name, lv.notes as submission_notes, lv.review_notes,
+              lv.full_legal_name, lv.notes, lv.notes as submission_notes, lv.review_notes,
               ll.latitude as last_latitude, ll.longitude as last_longitude, ll.recorded_at as last_location_at
        FROM worker_profiles wp
        JOIN users u ON wp.user_id = u.user_id
@@ -203,7 +203,7 @@ export const approveWorker = async (req: AuthRequest, res: Response) => {
       [worker.user_id]
     );
 
-    await logAdminAction(client, adminId, 'approve_worker', 'worker_profile', worker_id, {
+    await logAdminAction(client, adminId, 'approve_worker', 'worker_profile', String(worker_id), {
       user_id: worker.user_id,
     });
 
@@ -264,7 +264,7 @@ export const rejectWorker = async (req: AuthRequest, res: Response) => {
       [worker.user_id, `Your verification was rejected: ${cleanReason}`]
     );
 
-    await logAdminAction(client, adminId, 'reject_worker', 'worker_profile', worker_id, {
+    await logAdminAction(client, adminId, 'reject_worker', 'worker_profile', String(worker_id), {
       reason: cleanReason,
     });
 
@@ -333,7 +333,7 @@ export const toggleWorkerStatus = async (req: AuthRequest, res: Response) => {
       adminId,
       status === 'suspended' ? 'suspend_worker' : 'reactivate_worker',
       'worker_profile',
-      worker_id,
+      String(worker_id),
       { status, reason: reason || null }
     );
 
@@ -434,7 +434,7 @@ export const updateUserStatus = async (req: AuthRequest, res: Response) => {
       adminId,
       account_status === 'suspended' ? 'suspend_user' : 'activate_user',
       'user',
-      user_id,
+      String(user_id),
       { account_status }
     );
 

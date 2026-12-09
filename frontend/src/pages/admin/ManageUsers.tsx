@@ -130,7 +130,7 @@ const ManageUsers = () => {
                   <td className="py-3 px-4">
                     <span className="badge badge-blue capitalize">{u.role}</span>
                   </td>
-                  <td className="py-3 px-4 text-gray-700">{u.phone_number}</td>
+                  <td className="py-3 px-4 text-gray-700">{u.phone_number || '—'}</td>
                   <td className="py-3 px-4">
                     <span
                       className={`badge ${

@@ -1,139 +1,168 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { useAuthStore } from '../../store/authStore';
-import { authAPI, getErrorMessage } from '../../lib/api';
-import { LogIn, Mail, Lock, AlertCircle } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Eye, EyeOff, Lock, Mail } from 'lucide-react';
+import AuthLayout from '../../components/AuthLayout';
+import GoogleButton from '../../components/GoogleButton';
+import { getErrorMessage } from '../../lib/api';
+import { PENDING_PROFILE_KEY, syncUserFromSession } from '../../lib/auth';
+import { authRedirectUrl, isSupabaseConfigured, supabase } from '../../lib/supabase';
 
 const Login = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
+  const [resetLoading, setResetLoading] = useState(false);
   const [error, setError] = useState('');
-  const { setAuth } = useAuthStore();
+  const [message, setMessage] = useState('');
   const navigate = useNavigate();
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
     setError('');
+    setMessage('');
+    if (!isSupabaseConfigured) {
+      setError('Supabase is not configured. Add the frontend environment variables and try again.');
+      return;
+    }
     setLoading(true);
-
     try {
-      const response = await authAPI.login(email, password);
-      const { user, token } = response.data.data;
-      
-      setAuth(user, token);
-      navigate(`/${user.role}`);
-    } catch (err: any) {
-      setError(getErrorMessage(err, 'Login failed. Please try again.'));
+      const { data, error: authError } = await supabase.auth.signInWithPassword({ email, password });
+      if (authError) throw authError;
+      if (!data.session) throw new Error('No active session was returned. Please try again.');
+      const user = await syncUserFromSession(data.session.access_token);
+      navigate(`/${user.role}`, { replace: true });
+    } catch (err) {
+      setError(getErrorMessage(err, 'Unable to sign in. Check your details and try again.'));
     } finally {
       setLoading(false);
     }
   };
 
+  const handleGoogleLogin = async () => {
+    setError('');
+    setMessage('');
+    if (!isSupabaseConfigured) {
+      setError('Supabase is not configured. Add the frontend environment variables and try again.');
+      return;
+    }
+    setGoogleLoading(true);
+    localStorage.removeItem(PENDING_PROFILE_KEY);
+    const { error: authError } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: { redirectTo: authRedirectUrl, queryParams: { prompt: 'select_account' } },
+    });
+    if (authError) {
+      setError(authError.message);
+      setGoogleLoading(false);
+    }
+  };
+
+  const handlePasswordReset = async () => {
+    setError('');
+    setMessage('');
+    if (!email) {
+      setError('Enter your email address first, then choose “Forgot password?”.');
+      return;
+    }
+    setResetLoading(true);
+    const { error: authError } = await supabase.auth.resetPasswordForEmail(email, {
+      redirectTo: `${window.location.origin}/reset-password`,
+    });
+    if (authError) setError(authError.message);
+    else setMessage('Password reset instructions are on their way to your inbox.');
+    setResetLoading(false);
+  };
+
   return (
-    <div className="min-h-screen bg-gradient-to-br from-primary-50 to-primary-100 flex items-center justify-center px-4">
-      <div className="max-w-md w-full">
-        {/* Logo */}
-        <div className="text-center mb-8">
-          <h1 className="text-4xl font-bold text-primary-600 mb-2">ErrandHub</h1>
-          <p className="text-gray-600">On-Demand Errand Marketplace</p>
+    <AuthLayout
+      eyebrow="Welcome to ErrandHub"
+      title="Your to-do list, done."
+      subtitle="Sign in to book trusted local help or manage your next errand."
+    >
+      {error && (
+        <div className="form-error" role="alert">
+          <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" />
+          <p>{error}</p>
+        </div>
+      )}
+      {message && (
+        <div className="form-success" role="status">
+          <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0" />
+          <p>{message}</p>
+        </div>
+      )}
+
+      <GoogleButton onClick={handleGoogleLogin} loading={googleLoading} />
+      <div className="auth-divider">or use email</div>
+
+      <form onSubmit={handleSubmit} className="space-y-5">
+        <div>
+          <label htmlFor="email" className="field-label">Email address</label>
+          <div className="relative">
+            <Mail className="field-icon" />
+            <input
+              id="email"
+              type="email"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              className="input pl-11"
+              placeholder="you@example.com"
+              autoComplete="email"
+              required
+            />
+          </div>
         </div>
 
-        {/* Login Card */}
-        <div className="bg-white rounded-2xl shadow-xl p-8">
-          <div className="flex items-center justify-center mb-6">
-            <div className="p-3 bg-primary-100 rounded-full">
-              <LogIn className="w-8 h-8 text-primary-600" />
-            </div>
-          </div>
-
-          <h2 className="text-2xl font-bold text-center text-gray-900 mb-6">
-            Welcome Back
-          </h2>
-
-          {error && (
-            <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg flex items-start space-x-2">
-              <AlertCircle className="w-5 h-5 text-red-600 flex-shrink-0 mt-0.5" />
-              <p className="text-sm text-red-600">{error}</p>
-            </div>
-          )}
-
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div>
-              <label htmlFor="email" className="block text-sm font-medium text-gray-700 mb-1">
-                Email
-              </label>
-              <div className="relative">
-                <Mail className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-gray-400" />
-                <input
-                  id="email"
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="input pl-10"
-                  placeholder="john@example.com"
-                  required
-                />
-              </div>
-            </div>
-
-            <div>
-              <label htmlFor="password" className="block text-sm font-medium text-gray-700 mb-1">
-                Password
-              </label>
-              <div className="relative">
-                <Lock className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-gray-400" />
-                <input
-                  id="password"
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="input pl-10"
-                  placeholder="••••••••"
-                  required
-                />
-              </div>
-            </div>
-
+        <div>
+          <div className="mb-2 flex items-center justify-between gap-3">
+            <label htmlFor="password" className="text-sm font-semibold text-primary-950">Password</label>
             <button
-              type="submit"
-              disabled={loading}
-              className="w-full btn btn-primary py-3 text-lg"
+              type="button"
+              onClick={handlePasswordReset}
+              disabled={resetLoading}
+              className="text-xs font-semibold text-primary-600 hover:text-primary-800 disabled:opacity-50"
             >
-              {loading ? 'Signing in...' : 'Sign In'}
+              {resetLoading ? 'Sending…' : 'Forgot password?'}
             </button>
-          </form>
-
-          {/* Registration Links */}
-          <div className="mt-6 pt-6 border-t border-gray-200">
-            <p className="text-center text-sm text-gray-600 mb-3">
-              Don't have an account?
-            </p>
-            <div className="grid grid-cols-2 gap-3">
-              <Link
-                to="/register/customer"
-                className="btn btn-outline text-sm py-2"
-              >
-                Register as Customer
-              </Link>
-              <Link
-                to="/register/worker"
-                className="btn btn-outline text-sm py-2"
-              >
-                Register as Worker
-              </Link>
-            </div>
+          </div>
+          <div className="relative">
+            <Lock className="field-icon" />
+            <input
+              id="password"
+              type={showPassword ? 'text' : 'password'}
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              className="input px-11"
+              placeholder="Enter your password"
+              autoComplete="current-password"
+              required
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword((visible) => !visible)}
+              className="absolute right-3 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-slate-400 hover:text-primary-700"
+              aria-label={showPassword ? 'Hide password' : 'Show password'}
+            >
+              {showPassword ? <EyeOff className="h-[18px] w-[18px]" /> : <Eye className="h-[18px] w-[18px]" />}
+            </button>
           </div>
         </div>
 
-        {/* Features */}
-        <div className="mt-8 text-center text-sm text-gray-600">
-          <p className="mb-2">✓ Secure & Verified Platform</p>
-          <p className="mb-2">✓ Real-time Task Tracking</p>
-          <p>✓ Protected Payments</p>
+        <button type="submit" disabled={loading || googleLoading} className="btn btn-primary w-full py-3.5">
+          {loading ? 'Signing you in…' : 'Sign in to ErrandHub'}
+        </button>
+      </form>
+
+      <div className="mt-8 border-t border-slate-200/80 pt-6 text-center">
+        <p className="text-sm text-slate-600">New to ErrandHub?</p>
+        <div className="mt-3 grid grid-cols-2 gap-3">
+          <Link to="/register/customer" className="btn btn-outline px-3">I need help</Link>
+          <Link to="/register/worker" className="btn btn-outline px-3">I want to earn</Link>
         </div>
       </div>
-    </div>
+    </AuthLayout>
   );
 };
 

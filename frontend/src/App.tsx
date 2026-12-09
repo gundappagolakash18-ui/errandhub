@@ -1,64 +1,96 @@
-import { useEffect } from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { BrowserRouter as Router, Navigate, Route, Routes } from 'react-router-dom';
+import { Loader2, PackageCheck } from 'lucide-react';
 import { useAuthStore } from './store/authStore';
 import { authAPI } from './lib/api';
-
-// Auth pages
+import { supabase } from './lib/supabase';
 import Login from './pages/auth/Login';
 import RegisterCustomer from './pages/auth/RegisterCustomer';
 import RegisterWorker from './pages/auth/RegisterWorker';
-
-// Customer pages
+import AuthCallback from './pages/auth/AuthCallback';
+import ResetPassword from './pages/auth/ResetPassword';
 import CustomerDashboard from './pages/customer/Dashboard';
 import CreateErrand from './pages/customer/CreateErrand';
 import MyErrands from './pages/customer/MyErrands';
 import ErrandDetails from './pages/customer/ErrandDetails';
 import CustomerProfile from './pages/customer/Profile';
-
-// Worker pages
 import WorkerDashboard from './pages/worker/Dashboard';
 import AvailableRequests from './pages/worker/AvailableRequests';
 import ActiveErrand from './pages/worker/ActiveErrand';
 import WorkerEarnings from './pages/worker/Earnings';
 import WorkerProfile from './pages/worker/Profile';
-
-// Admin pages
 import AdminDashboard from './pages/admin/Dashboard';
 import ManageUsers from './pages/admin/ManageUsers';
 import ManageErrands from './pages/admin/ManageErrands';
 import ManagePayments from './pages/admin/ManagePayments';
 import VerifyWorkers from './pages/admin/VerifyWorkers';
-
-// Components
 import PrivateRoute from './components/PrivateRoute';
 import Layout from './components/Layout';
 
 function App() {
-  const { user, token, setAuth } = useAuthStore();
+  const { user, setAuth, setToken, logout } = useAuthStore();
+  const [initializing, setInitializing] = useState(true);
 
   useEffect(() => {
-    if (!token) return;
-    authAPI
-      .getCurrentUser()
-      .then((res) => {
-        if (res.data?.data) {
-          setAuth(res.data.data, token);
-        }
-      })
-      .catch(() => {
-        // 401 handled by interceptor
-      });
-  }, [token]);
+    let active = true;
+    const initializeAuth = async () => {
+      const standaloneAuthPage = ['/auth/callback', '/reset-password'].includes(window.location.pathname);
+      if (standaloneAuthPage) {
+        setInitializing(false);
+        return;
+      }
+      const { data } = await supabase.auth.getSession();
+      if (!active) return;
+      if (!data.session) {
+        logout();
+        setInitializing(false);
+        return;
+      }
+      setToken(data.session.access_token);
+      try {
+        const response = await authAPI.getCurrentUser();
+        if (active && response.data?.data) setAuth(response.data.data, data.session.access_token);
+      } catch {
+        if (active) logout();
+      } finally {
+        if (active) setInitializing(false);
+      }
+    };
+    void initializeAuth();
+
+    const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_OUT') logout();
+      if (event === 'TOKEN_REFRESHED' && session) setToken(session.access_token);
+    });
+    return () => {
+      active = false;
+      listener.subscription.unsubscribe();
+    };
+  }, [logout, setAuth, setToken]);
+
+  if (initializing) {
+    return (
+      <div className="grid min-h-screen place-items-center bg-[#f3f6f1]" role="status">
+        <div className="text-center">
+          <span className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-primary-700 text-white shadow-xl">
+            <PackageCheck className="h-7 w-7" />
+          </span>
+          <Loader2 className="mx-auto mt-5 h-5 w-5 animate-spin text-primary-600" />
+          <p className="mt-3 text-sm font-semibold text-primary-900">Opening your workspace…</p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <Router>
       <Routes>
-        {/* Public routes */}
         <Route path="/login" element={!user ? <Login /> : <Navigate to={`/${user.role}`} />} />
         <Route path="/register/customer" element={!user ? <RegisterCustomer /> : <Navigate to={`/${user.role}`} />} />
         <Route path="/register/worker" element={!user ? <RegisterWorker /> : <Navigate to={`/${user.role}`} />} />
+        <Route path="/auth/callback" element={<AuthCallback />} />
+        <Route path="/reset-password" element={<ResetPassword />} />
 
-        {/* Customer routes */}
         <Route path="/customer" element={<PrivateRoute role="customer"><Layout /></PrivateRoute>}>
           <Route index element={<CustomerDashboard />} />
           <Route path="create-errand" element={<CreateErrand />} />
@@ -67,7 +99,6 @@ function App() {
           <Route path="profile" element={<CustomerProfile />} />
         </Route>
 
-        {/* Worker routes */}
         <Route path="/worker" element={<PrivateRoute role="worker"><Layout /></PrivateRoute>}>
           <Route index element={<WorkerDashboard />} />
           <Route path="requests" element={<AvailableRequests />} />
@@ -76,7 +107,6 @@ function App() {
           <Route path="profile" element={<WorkerProfile />} />
         </Route>
 
-        {/* Admin routes */}
         <Route path="/admin" element={<PrivateRoute role="admin"><Layout /></PrivateRoute>}>
           <Route index element={<AdminDashboard />} />
           <Route path="verify-workers" element={<VerifyWorkers />} />
@@ -85,7 +115,6 @@ function App() {
           <Route path="payments" element={<ManagePayments />} />
         </Route>
 
-        {/* Default redirect */}
         <Route path="/" element={<Navigate to={user ? `/${user.role}` : '/login'} />} />
         <Route path="*" element={<Navigate to={user ? `/${user.role}` : '/login'} />} />
       </Routes>

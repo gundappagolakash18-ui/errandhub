@@ -1,7 +1,8 @@
 import axios from 'axios';
 import { useAuthStore } from '../store/authStore';
+import { supabase } from './supabase';
 
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api/v1';
+const API_URL = import.meta.env.VITE_API_URL || (import.meta.env.DEV ? 'http://localhost:5000/api/v1' : '/api/v1');
 
 export const api = axios.create({
   baseURL: API_URL,
@@ -18,9 +19,10 @@ export const getErrorMessage = (error: any, fallback = 'Something went wrong. Pl
   return data?.error || data?.message || error?.message || fallback;
 };
 
-// Request interceptor to add auth token
-api.interceptors.request.use((config) => {
-  const token = useAuthStore.getState().token;
+// Attach the current Supabase access token to every API request.
+api.interceptors.request.use(async (config) => {
+  const { data } = await supabase.auth.getSession();
+  const token = data.session?.access_token || useAuthStore.getState().token;
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
   }
@@ -32,10 +34,9 @@ api.interceptors.response.use(
   (response) => response,
   (error) => {
     const requestUrl = error.config?.url || '';
-    const isAuthRequest =
-      requestUrl.includes('/auth/login') || requestUrl.includes('/auth/register');
+    const isSessionRestore = requestUrl.includes('/auth/me');
 
-    if (error.response?.status === 401 && !isAuthRequest) {
+    if (error.response?.status === 401 && !isSessionRestore) {
       useAuthStore.getState().logout();
       if (window.location.pathname !== '/login') {
         window.location.href = '/login';
@@ -47,15 +48,6 @@ api.interceptors.response.use(
 
 // Auth API
 export const authAPI = {
-  login: (email: string, password: string) =>
-    api.post('/auth/login', { email, password }),
-
-  registerCustomer: (data: any) =>
-    api.post('/auth/register/customer', data),
-
-  registerWorker: (data: any) =>
-    api.post('/auth/register/worker', data),
-
   getCurrentUser: () =>
     api.get('/auth/me'),
 

@@ -1,6 +1,5 @@
 # Dependencies
 node_modules/
-package-lock.json
 yarn.lock
 
 # Environment variables
@@ -50,3 +49,6 @@ Thumbs.db
 # Uploads (if storing locally)
 uploads/
 public/uploads/
+
+# Scratch / image generation artifacts
+vibe_images/

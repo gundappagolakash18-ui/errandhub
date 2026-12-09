@@ -58,10 +58,11 @@ export type DisputeStatus = 'open' | 'investigating' | 'resolved' | 'closed';
 // User interface
 export interface User {
   user_id: string;
+  auth_user_id?: string | null;
   full_name: string;
   email: string;
-  phone_number: string;
-  password_hash: string;
+  phone_number?: string | null;
+  password_hash?: string | null;
   role: UserRole;
   account_status: AccountStatus;
   email_verified: boolean;
@@ -297,7 +298,7 @@ export interface CreateErrandRequest {
   initial_service_fee: number;
   urgency: 'normal' | 'urgent';
   preferred_time?: string;
-  handover_required: boolean;
+  handover_required: boolean | 'true' | 'false';
 }
 
 // Nearby worker search

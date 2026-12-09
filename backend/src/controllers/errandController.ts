@@ -133,7 +133,7 @@ export const createErrand = async (req: AuthRequest, res: Response) => {
         customer_platform_fee,
         urgency,
         preferred_time ? preferred_time : null,
-        Boolean(handover_required),
+        handover_required === true || handover_required === 'true',
         paymentConfig.initialErrandStatus,
         paymentConfig.mode,
       ]

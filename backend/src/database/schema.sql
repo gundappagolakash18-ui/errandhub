@@ -8,10 +8,11 @@ CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 -- USERS table - Common authentication for all roles
 CREATE TABLE users (
     user_id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    auth_user_id UUID,
     full_name VARCHAR(255) NOT NULL,
     email VARCHAR(255) UNIQUE NOT NULL,
-    phone_number VARCHAR(20) UNIQUE NOT NULL,
-    password_hash VARCHAR(255) NOT NULL,
+    phone_number VARCHAR(20) UNIQUE,
+    password_hash VARCHAR(255),
     role VARCHAR(20) NOT NULL CHECK (role IN ('customer', 'worker', 'admin')),
     account_status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (account_status IN ('active', 'suspended', 'deleted')),
     email_verified BOOLEAN DEFAULT FALSE,
@@ -19,6 +20,8 @@ CREATE TABLE users (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE UNIQUE INDEX idx_users_auth_user_id ON users(auth_user_id) WHERE auth_user_id IS NOT NULL;
 
 -- CUSTOMER_PROFILES table
 CREATE TABLE customer_profiles (
@@ -43,6 +46,8 @@ CREATE TABLE worker_profiles (
     completion_percentage DECIMAL(5,2) DEFAULT 0.00,
     availability_status VARCHAR(20) DEFAULT 'offline' CHECK (availability_status IN ('online', 'offline', 'busy')),
     operating_area TEXT,
+    rejection_reason TEXT,
+    verified_at TIMESTAMP,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(user_id)
@@ -55,6 +60,9 @@ CREATE TABLE worker_verifications (
     provider VARCHAR(100),
     verification_reference VARCHAR(255),
     document_type VARCHAR(50),
+    document_number VARCHAR(100),
+    full_legal_name VARCHAR(255),
+    notes TEXT,
     status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'verified', 'rejected', 'expired')),
     verified_at TIMESTAMP,
     review_notes TEXT,
@@ -90,6 +98,9 @@ CREATE TABLE errands (
                          'completed', 'cancelled', 'disputed', 'refund_processing')),
     assigned_worker_id UUID REFERENCES worker_profiles(worker_id),
     handover_required BOOLEAN DEFAULT FALSE,
+    payment_mode VARCHAR(30) DEFAULT 'deferred_no_payment',
+    cancellation_reason TEXT,
+    cancelled_at TIMESTAMP,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     completed_at TIMESTAMP
@@ -312,4 +323,6 @@ INSERT INTO platform_settings (setting_name, setting_value) VALUES
     ('default_currency', 'INR'),
     ('max_service_fee_increases', '5'),
     ('offer_expiration_minutes', '5'),
-    ('location_update_interval_seconds', '10');
+    ('location_update_interval_seconds', '10'),
+    ('nearby_search_radius_km', '10'),
+    ('payment_integration_enabled', 'false');
