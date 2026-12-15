@@ -107,6 +107,8 @@ npm run db:seed:admin --workspace=backend
 
 Start both backend and frontend concurrently from the repository root:
 
+Our team is very happy to tell you all that we were successful in the demonstration and we made it production ready to deploy and,also we have done the database management system whcih works exceptionalyy well and we were actually impressed by the work.
+
 ```bash
 npm run dev
 ```
