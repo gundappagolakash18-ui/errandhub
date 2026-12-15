@@ -7,7 +7,8 @@ services:
     # TypeScript is a devDependency but required by the production build.
     # Render may set NODE_ENV=production, so explicitly include dev packages.
     buildCommand: npm ci --include=dev && npm run build:backend
-    startCommand: npm run db:ensure --workspace=backend && npm run start --workspace=backend
+    # Leave SEED_ADMIN_ON_START unset/false except for one-time admin seeding.
+    startCommand: npm run db:ensure --workspace=backend && if [ "${SEED_ADMIN_ON_START:-false}" = "true" ]; then npm run db:seed:admin --workspace=backend; fi && npm run start --workspace=backend
     healthCheckPath: /health
     envVars:
       - key: NODE_ENV
