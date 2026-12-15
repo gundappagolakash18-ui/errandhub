@@ -4,7 +4,9 @@ services:
     runtime: node
     plan: free
     region: singapore
-    buildCommand: npm ci && npm run build:backend
+    # TypeScript is a devDependency but required by the production build.
+    # Render may set NODE_ENV=production, so explicitly include dev packages.
+    buildCommand: npm ci --include=dev && npm run build:backend
     startCommand: npm run start --workspace=backend
     healthCheckPath: /health
     envVars:
@@ -26,7 +28,7 @@ services:
   - type: web
     name: errandhub-frontend
     runtime: static
-    buildCommand: npm ci && npm run build:frontend
+    buildCommand: npm ci --include=dev && npm run build:frontend
     staticPublishPath: frontend/dist
     envVars:
       - key: VITE_API_URL
